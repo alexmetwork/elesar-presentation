@@ -248,14 +248,19 @@ function askForm(project){
  field('Пояснение','details','textarea','','Контекст, детали для коллег','maxlength="1400"')+field('Контрольная дата *','due','date',day(3),'','required')+
  '<div class="hint">Москва увидит только этот вопрос, Павел - состояние проекта. Письмо пока останется в журнале.</div><div><button class="btn primary" type="submit">Направить вопрос</button></div></form>';
 }
+
 function updateForm(project){
  let value=project.next||{};
- return '<form class="form" data-form="update" data-pid="'+esc(project.id)+'">'+field('Что изменилось *','note','textarea','','Например: заказчик подтвердил встречу','required maxlength="1500"')+
+ return '<form class="form" data-form="update" data-pid="'+esc(project.id)+'">'+
+ field('Что изменилось *','note','textarea','','Например: клиент подтвердил встречу','required maxlength="1500"')+
  field('Следующий шаг *','next','text',value.title||'','Что нужно проконтролировать','required maxlength="230"')+
  '<div class="two-column">'+field('Когда проверить *','due','date',value.due||day(3),'','required')+
- '<div class="field"><label>Чей мяч после обновления</label><select name="owner" style="width:100%;border:1px solid #dce2eb;border-radius:8px;padding:10px;background:white">'+
- [['manager','Сергей'],['moscow','Москва'],['customer','Заказчик'],['leader','Павел']].map(a=>'<option value="'+a[0]+'" '+(value.owner===a[0]?'selected':'')+'>'+a[1]+'</option>').join('')+'</select></div></div>'+
- '<div class="hint">Сохраняем историю и контрольную дату. Если указать Москву, система создаст адресованный ей вопрос (если такого ещё нет). Этап - только ориентир.</div><button type="submit" class="btn primary">Зафиксировать изменение</button></form>';
+ '<div class="field"><label>Чей мяч</label><select name="owner" style="width:100%;border:1px solid #dce2eb;border-radius:8px;padding:10px;background:white">'+
+ [['manager','Сергей'],['moscow','Москва'],['customer','Заказчик'],['leader','Павел']].map(x=>'<option value="'+x[0]+'" '+(value.owner===x[0]?'selected':'')+'>'+x[1]+'</option>').join('')+'</select></div></div>'+
+ '<div class="field"><label>Этап проекта (можно изменить без согласования)</label><select name="stage" style="width:100%;border:1px solid #dce2eb;border-radius:8px;padding:10px;background:white">'+
+ PHASES.map((name,i)=>'<option value="'+i+'" '+(project.stage===i?'selected':'')+'>'+esc(name)+'</option>').join('')+'</select></div>'+
+ '<div class="hint">Этап - ориентир, а не условие перехода. Если указать Москву, система создаст ей вопрос либо обновит срок уже открытого вопроса с таким названием.</div>'+
+ '<button type="submit" class="btn primary">Зафиксировать изменение</button></form>';
 }
 function decisionForm(project){
  let a=project.approval;if(!a||a.status!=='pending')return '';
@@ -363,16 +368,33 @@ function close(f){
   mail(item.pid,'Павел','Проект обновлён: '+p(item.pid).client,'Следующий шаг: '+next+'\nКонтроль: '+date(due),'Результат');
  });if(ok){render();toast('Ответ обработан. Павел увидит следующий шаг.')}
 }
+
 function update(f){
  if(role!=='manager')return;let project=p(f.dataset.pid),note=get(f,'note'),next=get(f,'next'),due=get(f,'due'),newOwner=get(f,'owner');
- if(!project||!note||!next||!due||!['manager','moscow','customer','leader'].includes(newOwner))return toast('Заполни факт, следующий шаг и контроль.');
- let old=project.next;let ok=tx(()=>{
-  project.next={title:next,owner:newOwner,due};
-  rec(project.id,'Сергей','Обновлено состояние проекта',note+'\nБыло: '+(old.title||'не определено')+'; срок: '+date(old.due)+'\nСледующее действие: '+next+'; чей мяч: '+owner(newOwner)+'; срок: '+date(due));
+ if(!project||project.resource?.status==='closed')return toast('Закрытый проект может возобновить только Павел.');
+ if(!note||!next||!due||!['manager','moscow','customer','leader'].includes(newOwner))return toast('Заполни факт, следующий шаг и дату контроля.');
+ if(project.resource?.status==='paused'&&newOwner==='moscow')return toast('Для новых запросов Москве проект должен быть возобновлён.');
+ let stageField=get(f,'stage'),stageNumber=stageField===''?project.stage:Number(stageField);
+ if(!Number.isInteger(stageNumber)||stageNumber<0||stageNumber>=PHASES.length)return toast('Проверь этап проекта.');
+ let before=project.next||{},oldStage=project.stage;
+ let ok=tx(()=>{
+  project.next={title:next,owner:newOwner,due};project.stage=stageNumber;
+  rec(project.id,'Сергей','Обновлено состояние проекта',note+'\nБыло: '+(before.title||'не определено')+'; срок: '+date(before.due)+'\nСледующее действие: '+next+'; чей мяч: '+owner(newOwner)+'; срок: '+date(due)+(oldStage!==stageNumber?'\nЭтап: '+PHASES[oldStage]+' -> '+PHASES[stageNumber]:''));
+  if(newOwner==='moscow'){
+   let oldQuestion=questions(project.id).find(x=>x.status==='waiting'&&x.title===next);
+   if(oldQuestion){
+    let beforeDue=oldQuestion.due;oldQuestion.due=due;
+    if(beforeDue!==due)rec(project.id,'Сергей','Перенесён срок ответа Москвы',next+': '+date(beforeDue)+' -> '+date(due)+'\nПричина: '+note);
+   }else{
+    data.questions.push({id:id('q'),pid:project.id,title:next,details:note,due,status:'waiting',answer:'',created:now(),answered:'',closed:''});
+    rec(project.id,'Сергей','Новый вопрос направлен Москве',next+'\nОтвет до '+date(due));
+   }
+   mail(project.id,'Москва','Вопрос по '+project.client,next+'\nКонтроль до '+date(due)+'\n'+note,'Запрос');
+  }
   mail(project.id,'Павел','Обновление проекта: '+project.client,note+'\nСледующее действие: '+next+'\nКонтроль: '+date(due),'Обновление');
- });if(ok){render();toast('Состояние и история обновлены.')}
+ });
+ if(ok){render();toast('Состояние и история обновлены.')}
 }
-
 function updateKnowledge(f){
  if(role!=='manager')return;let project=p(f.dataset.pid);if(!project||project.resource?.status==='closed')return toast('Проект закрыт. Требуется решение Павла.');
  let factText=get(f,'confirmed'),source=get(f,'source'),positionText=get(f,'position'),readiness=get(f,'readiness'),contact=get(f,'techContact');
