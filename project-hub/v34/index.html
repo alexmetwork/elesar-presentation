@@ -255,7 +255,7 @@ function updateForm(project){
  '<div class="two-column">'+field('Когда проверить *','due','date',value.due||day(3),'','required')+
  '<div class="field"><label>Чей мяч после обновления</label><select name="owner" style="width:100%;border:1px solid #dce2eb;border-radius:8px;padding:10px;background:white">'+
  [['manager','Сергей'],['moscow','Москва'],['customer','Заказчик'],['leader','Павел']].map(a=>'<option value="'+a[0]+'" '+(value.owner===a[0]?'selected':'')+'>'+a[1]+'</option>').join('')+'</select></div></div>'+
- '<div class="hint">Сохраняем историю и новую дату следующего контроля. Если срок изменился, в журнале останется предыдущий срок.</div><button type="submit" class="btn primary">Зафиксировать изменение</button></form>';
+ '<div class="hint">Сохраняем историю и контрольную дату. Если указать Москву, система создаст адресованный ей вопрос (если такого ещё нет). Этап - только ориентир.</div><button type="submit" class="btn primary">Зафиксировать изменение</button></form>';
 }
 function decisionForm(project){
  let a=project.approval;if(!a||a.status!=='pending')return '';
@@ -272,8 +272,9 @@ function projectPage(){
  box('Хронология проекта','Запросы, ответы, решения и переносы сроков.',feed(project.id,25));
  let right='';
  if(project.approval?.status==='pending')right+=box('Согласование','Решение руководителя.',decisionForm(project));
- if(role==='manager')right+=box('Сведения и позиция для заказчика','Только при появлении новой информации.','<div class="panel pad">'+knowledgeForm(project)+'</div>')+box('Обновить проект','Короткая запись о произошедшем и следующий контроль.','<div class="panel pad">'+updateForm(project)+'</div>')+
- box('Задать вопрос Москве','Если нужен ответ технической стороны.','<div class="panel pad">'+askForm(project)+'</div>');
+ if(role==='manager'&&project.resource?.status==='closed')right+=box('Проект закрыт','Повторную работу может возобновить руководитель.','<div class="note">Новые вопросы технической стороне не отправляются, пока Павел не изменит решение о проекте.</div>');
+ if(role==='manager'&&project.resource?.status!=='closed')right+=box('Сведения и позиция для заказчика','Только при появлении новой информации.','<div class="panel pad">'+knowledgeForm(project)+'</div>')+box('Обновить проект','Короткая запись о произошедшем и следующий контроль.','<div class="panel pad">'+updateForm(project)+'</div>')+
+ (project.resource?.status==='paused'?box('Вопросы приостановлены','Проект отложен до решения о возобновлении.','<div class="note">Сначала решение Павла, затем новые запросы инженерной стороне.</div>'):box('Задать вопрос Москве','Если нужен ответ технической стороны.','<div class="panel pad">'+askForm(project)+'</div>'));
  if(role==='leader')right+=box('Решение о работе с проектом','Ресурсы и перспектива проекта.','<div class="panel pad">'+resourceForm(project)+'</div>')+box('Контроль руководителя','Без ввода лишней отчётности.',
  '<div class="card"><h3>Ответственный за следующий шаг: '+esc(s.owner)+'</h3><p>'+esc(s.detail)+'</p><p>Контроль: '+esc(date(s.due))+'</p><div class="buttons">'+btn('Напомнить Сергею','leader-project-remind','data-pid="'+esc(project.id)+'"','small')+'</div></div>');
  if(role==='moscow')right+=box('Достаточно ответить на вопросы','Участие Москвы ограничено предметными запросами.',
@@ -335,6 +336,7 @@ function render(){
 }
 function ask(f){
  if(role!=='manager')return;let project=p(f.dataset.pid),title=get(f,'title'),due=get(f,'due'),details=get(f,'details');
+ if(project&&['paused','closed'].includes(project.resource?.status))return toast('Вопросы доступны только после возобновления проекта.');
  if(!project||!title||!due)return toast('Укажи вопрос и дату контроля.');
  let ok=tx(()=>{
   let item={id:id('q'),pid:project.id,title,details,due,status:'waiting',answer:'',created:now(),answered:'',closed:''};
@@ -372,7 +374,7 @@ function update(f){
 }
 
 function updateKnowledge(f){
- if(role!=='manager')return;let project=p(f.dataset.pid);if(!project)return;
+ if(role!=='manager')return;let project=p(f.dataset.pid);if(!project||project.resource?.status==='closed')return toast('Проект закрыт. Требуется решение Павла.');
  let factText=get(f,'confirmed'),source=get(f,'source'),positionText=get(f,'position'),readiness=get(f,'readiness'),contact=get(f,'techContact');
  if(factText&&!source)return toast('Для подтверждённых сведений укажи источник.');
  if(readiness==='ready'&&!positionText)return toast('Пустую формулировку нельзя отметить готовой.');
@@ -426,6 +428,7 @@ function approve(f,eventDecision){
  if(decision==='rejected'&&!note)return toast('Укажи причину отказа.');
  let ok=tx(()=>{
   project.approval.status=decision;project.approval.note=note;
+  project.resource={status:decision==='approved'?'working':'assessing',note:decision==='approved'?'Пилотные условия согласованы. '+(note||''):'Условия не согласованы; требуется новая оценка. '+note,by:'Павел',at:now()};
   project.next={title:decision==='approved'?'Подтвердить согласованные условия заказчику':'Пересмотреть условия и представить на новое согласование',owner:'manager',due:day(3)};
   project.blocker=decision==='approved'?'Ожидаем реакцию заказчика на согласованные условия.':'Условия требуют переработки.';
   rec(project.id,'Павел',decision==='approved'?'Пилот согласован':'Пилот не согласован',note||'Решение принято без дополнительного комментария');
