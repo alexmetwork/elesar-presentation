@@ -129,11 +129,12 @@ function rec(pid,actor,title,details){data.events.push({id:id('e'),pid,at:now(),
 function mail(pid,to,subject,body,kind){data.mails.push({id:id('m'),pid,to,at:now(),subject,body,kind,status:'draft'})}
 function info(project){
  let qs=questions(project.id),ans=qs.filter(x=>x.status==='answered'),wait=qs.filter(x=>x.status==='waiting');
+ if(project.resource?.status==='closed')return {category:'closed',label:'Проект закрыт',detail:project.resource.note||'Работа завершена',owner:'Не требуется',due:'',tone:'green'};
  if(project.approval&&project.approval.status==='pending')return {category:'leader',label:'Нужно решение Павла',detail:project.approval.title,owner:'Павел',due:project.next.due,tone:'warn'};
  if(ans.length)return {category:'manager',label:'Ответ ждёт обработки',detail:ans[0].title,owner:'Сергей',due:'',tone:'purple'};
  if(wait.length){wait.sort((a,b)=>a.due.localeCompare(b.due));let x=wait[0];return {category:'moscow',label:overdue(x.due)?'Москва просрочила ответ':'Ожидаем Москву',detail:x.title,owner:'Москва',due:x.due,tone:overdue(x.due)?'red':'warn'} }
  if(!project.next.title||!project.next.due||!project.next.owner)return {category:'none',label:'Нет следующего контроля',detail:'Требуется назначить действие, ответственного и срок',owner:'Не назначен',due:'',tone:'red'};
- return {category:project.next.owner,label:project.next.owner==='customer'?'Ожидаем заказчика':project.next.owner==='leader'?'Нужно решение Павла':'Следующий шаг определён',detail:project.next.title,owner:owner(project.next.owner),due:project.next.due,tone:overdue(project.next.due)?'red':project.next.owner==='manager'?'green':'warn'};
+ return {category:project.next.owner,label:project.resource?.status==='paused'?'Проект отложен':project.next.owner==='customer'?'Ожидаем заказчика':project.next.owner==='leader'?'Нужно решение Павла':'Следующий шаг определён',detail:project.next.title,owner:owner(project.next.owner),due:project.next.due,tone:overdue(project.next.due)?'red':project.next.owner==='manager'?'green':'warn'};
 }
 function tag(text,tone){return '<span class="tag '+(tone||'')+'">'+esc(text)+'</span>'}
 function btn(text,act,attrs,kind){return '<button class="btn '+(kind||'')+'" type="button" data-action="'+act+'" '+(attrs||'')+'>'+esc(text)+'</button>'}
@@ -219,7 +220,7 @@ function leader(){
  '<div class="panel"><div class="tablehead"><span>Заказчик / проект</span><span>Состояние / препятствие</span><span>Следующий шаг</span><span>У кого мяч / срок</span></div>'+
  (shown.length?shown.map(project=>{
  let s=info(project);
- return '<button class="row-button '+(s.tone==='red'?'overdue':'')+'" data-action="open" data-id="'+esc(project.id)+'"><span><span class="tabletitle">'+esc(project.client)+'</span><span class="tablesub">'+esc(project.name)+'<br>'+esc(stage(project))+'</span></span><span>'+tag(s.label,s.tone)+'<span class="tablesub" style="display:block">'+esc(project.blocker)+'</span></span><span class="tableval">'+esc(s.detail)+'</span><span class="tableval"><strong>'+esc(s.owner)+'</strong><span class="tablesub" style="display:block">'+esc(date(s.due))+'</span></span></button>';
+ return '<button class="row-button '+(s.tone==='red'?'overdue':'')+'" data-action="open" data-id="'+esc(project.id)+'"><span><span class="tabletitle">'+esc(project.client)+'</span><span class="tablesub">'+esc(project.name)+'<br>'+esc(stage(project))+'</span><span class="portfolio-resource">'+tag(resourceLabel(project.resource),resourceTone(project.resource))+'</span></span><span>'+tag(s.label,s.tone)+'<span class="tablesub" style="display:block">'+esc(project.blocker)+'</span><span class="portfolio-position">'+esc(project.customerPosition?.text||'Позиция для клиента пока не готова')+' · '+esc(project.customerPosition?.readiness==='ready'?'Можно сообщить':'Черновик')+'</span></span><span class="tableval">'+esc(s.detail)+'</span><span class="tableval"><strong>'+esc(s.owner)+'</strong><span class="tablesub" style="display:block">'+esc(date(s.due))+'</span></span></button>';
  }).join(''):'<div class="empty">Нет проектов по этому фильтру.</div>')+'</div>'+
  '<div class="two" style="margin-top:20px"><div>'+box('Требуют решения Павла','Одобри условия пилота или запроси уточнения.',
  data.projects.filter(x=>x.approval?.status==='pending').map(x=>'<div class="card soft"><div class="cardhead"><h3>'+esc(x.client)+' - '+esc(x.approval.title)+'</h3>'+tag('Решение Павла','warn')+'</div><p>'+esc(x.approval.request)+'</p><div class="buttons">'+btn('Открыть и принять решение','open','data-id="'+esc(x.id)+'"','primary small')+'</div></div>').join('')||'<div class="panel empty">Нет запросов.</div>')+
@@ -270,14 +271,14 @@ function projectPage(){
  box('Хронология проекта','Запросы, ответы, решения и переносы сроков.',feed(project.id,25));
  let right='';
  if(project.approval?.status==='pending')right+=box('Согласование','Решение руководителя.',decisionForm(project));
- if(role==='manager')right+=box('Обновить проект','Короткая запись о произошедшем и следующий контроль.','<div class="panel pad">'+updateForm(project)+'</div>')+
+ if(role==='manager')right+=box('Сведения и позиция для заказчика','Только при появлении новой информации.','<div class="panel pad">'+knowledgeForm(project)+'</div>')+box('Обновить проект','Короткая запись о произошедшем и следующий контроль.','<div class="panel pad">'+updateForm(project)+'</div>')+
  box('Задать вопрос Москве','Если нужен ответ технической стороны.','<div class="panel pad">'+askForm(project)+'</div>');
- if(role==='leader')right+=box('Контроль руководителя','Без ввода лишней отчётности.',
+ if(role==='leader')right+=box('Решение о работе с проектом','Ресурсы и перспектива проекта.','<div class="panel pad">'+resourceForm(project)+'</div>')+box('Контроль руководителя','Без ввода лишней отчётности.',
  '<div class="card"><h3>Ответственный за следующий шаг: '+esc(s.owner)+'</h3><p>'+esc(s.detail)+'</p><p>Контроль: '+esc(date(s.due))+'</p><div class="buttons">'+btn('Напомнить Сергею','leader-project-remind','data-pid="'+esc(project.id)+'"','small')+'</div></div>');
  if(role==='moscow')right+=box('Достаточно ответить на вопросы','Участие Москвы ограничено предметными запросами.',
  '<div class="note">Техническую разработку внутри этой системы не ведём. По проекту видны только вопросы и ответы, необходимые для движения заказчика.</div>');
  return btn('← К списку проектов','back','','small')+'<div style="height:13px"></div>'+projectInfo(project)+
- '<div class="two"><div>'+left+'</div><div>'+right+'</div></div>';
+ knowledgeCards(project)+'<div class="two"><div>'+left+'</div><div>'+right+'</div></div>';
 }
 function manager(){
  let toHandle=data.projects.filter(x=>info(x).category==='manager'||info(x).category==='customer'||info(x).category==='none');
