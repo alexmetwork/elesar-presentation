@@ -130,6 +130,7 @@ function mail(pid,to,subject,body,kind){data.mails.push({id:id('m'),pid,to,at:no
 function info(project){
  let qs=questions(project.id),ans=qs.filter(x=>x.status==='answered'),wait=qs.filter(x=>x.status==='waiting');
  if(project.resource?.status==='closed')return {category:'closed',label:'Проект закрыт',detail:project.resource.note||'Работа завершена',owner:'Не требуется',due:'',tone:'green'};
+ if(project.resource?.status==='paused')return {category:'manager',label:'Проект отложен',detail:project.next.title,owner:'Сергей',due:project.next.due,tone:overdue(project.next.due)?'red':'purple'};
  if(project.approval&&project.approval.status==='pending')return {category:'leader',label:'Нужно решение Павла',detail:project.approval.title,owner:'Павел',due:project.next.due,tone:'warn'};
  if(ans.length)return {category:'manager',label:'Ответ ждёт обработки',detail:ans[0].title,owner:'Сергей',due:'',tone:'purple'};
  if(wait.length){wait.sort((a,b)=>a.due.localeCompare(b.due));let x=wait[0];return {category:'moscow',label:overdue(x.due)?'Москва просрочила ответ':'Ожидаем Москву',detail:x.title,owner:'Москва',due:x.due,tone:overdue(x.due)?'red':'warn'} }
@@ -369,6 +370,56 @@ function update(f){
   mail(project.id,'Павел','Обновление проекта: '+project.client,note+'\nСледующее действие: '+next+'\nКонтроль: '+date(due),'Обновление');
  });if(ok){render();toast('Состояние и история обновлены.')}
 }
+
+function updateKnowledge(f){
+ if(role!=='manager')return;let project=p(f.dataset.pid);if(!project)return;
+ let factText=get(f,'confirmed'),source=get(f,'source'),positionText=get(f,'position'),readiness=get(f,'readiness'),contact=get(f,'techContact');
+ if(factText&&!source)return toast('Для подтверждённых сведений укажи источник.');
+ if(readiness==='ready'&&!positionText)return toast('Пустую формулировку нельзя отметить готовой.');
+ if(!['draft','ready'].includes(readiness))return toast('Проверь статус текста.');
+ let previousFact=project.confirmed||{},previousPosition=project.customerPosition||{};
+ let factChanged=factText!==(previousFact.text||'')||source!==(previousFact.source||'');
+ let positionChanged=positionText!==(previousPosition.text||'')||readiness!==(previousPosition.readiness||'draft');
+ let contactChanged=contact!==(project.techContact||'');
+ if(!factChanged&&!positionChanged&&!contactChanged)return toast('Изменений нет.');
+ let ok=tx(()=>{
+  let details=[];
+  if(factChanged){
+   project.confirmed={text:factText,source:source,at:now(),by:'Сергей'};
+   details.push('Было подтверждено: '+(previousFact.text||'нет сведений')+'\nСтало: '+(factText||'сведения очищены')+'\nИсточник: '+(source||'не указан'));
+  }
+  if(positionChanged){
+   project.customerPosition={text:positionText,readiness,at:now(),by:'Сергей'};
+   details.push('Позиция была: '+(previousPosition.text||'нет формулировки')+'\nТекущая позиция ('+(readiness==='ready'?'готова по оценке менеджера':'черновик')+'): '+(positionText||'нет формулировки'));
+   if(readiness==='ready')mail(project.id,'Павел','Обновлена позиция для клиента: '+project.client,positionText+'\nМенеджер отметил формулировку как готовую к передаче.','Позиция');
+  }
+  if(contactChanged){project.techContact=contact;details.push('Контакт инженерной команды: '+(contact||'не назначен'))}
+  rec(project.id,'Сергей','Обновлены подтверждённые сведения и/или позиция для заказчика',details.join('\n\n'));
+ });
+ if(ok){render();toast('Сведения сохранены в истории.')}
+}
+function decideResource(f){
+ if(role!=='leader')return;
+ let project=p(f.dataset.pid),status=get(f,'resourceStatus'),reason=get(f,'resourceNote'),review=get(f,'reviewDate');
+ if(!project||!Object.prototype.hasOwnProperty.call(RESOURCE_LABELS,status)||!reason)return toast('Укажи решение и основание.');
+ if(status==='paused'&&(!/^\d{4}-\d{2}-\d{2}$/.test(review)))return toast('Отложенному проекту нужна дата повторного контроля.');
+ let old=project.resource||{},before=project.next||{},from=resourceLabel(old);
+ if(old.status===status&&old.note===reason&&(status!=='paused'||review===before.due))return toast('Изменений нет.');
+ let ok=tx(()=>{
+  project.resource={status,note:reason,by:'Павел',at:now()};
+  if(status==='paused')project.next={title:'Проверить возможность возобновления проекта',owner:'manager',due:review};
+  if(status==='closed')project.next={title:'',owner:'',due:''};
+  let stopped=[];
+  if(status==='closed'||status==='paused'){
+   questions(project.id).forEach(item=>{if(item.status!=='closed'){item.status='closed';item.closed=now();stopped.push(item.title)}});
+   if(project.approval?.status==='pending'){project.approval.status='cancelled';project.approval.note='Прекращено решением по ресурсам'}
+   if(stopped.length)mail(project.id,'Москва','Проект '+project.client+': запросы приостановлены','Проект: '+RESOURCE_LABELS[status]+'\nАктивные запросы закрыты:\n'+stopped.join('\n'),'Изменение работы');
+  }
+  rec(project.id,'Павел','Принято решение по проекту',from+' -> '+RESOURCE_LABELS[status]+'\nПричина: '+reason+(status==='paused'?'\nДата возврата: '+date(review):'')+(stopped.length?'\nЗакрыты вопросы: '+stopped.join('; '):''));
+  mail(project.id,'Сергей','Решение по проекту: '+project.client,RESOURCE_LABELS[status]+'. '+reason+(status==='paused'?'\nКонтроль: '+date(review):''),'Решение по ресурсам');
+ });
+ if(ok){render();toast('Решение Павла отражено у всех ролей.')}
+}
 function approve(f,eventDecision){
  if(role!=='leader')return;let project=p(f.dataset.pid),note=get(f,'note'),decision=eventDecision;
  if(!project||!project.approval||project.approval.status!=='pending'||!['approved','rejected'].includes(decision))return;
@@ -414,6 +465,8 @@ document.addEventListener('submit',e=>{
  if(f.dataset.form==='reply')reply(f);
  if(f.dataset.form==='close')close(f);
  if(f.dataset.form==='update')update(f);
+ if(f.dataset.form==='knowledge')updateKnowledge(f);
+ if(f.dataset.form==='resource')decideResource(f);
  if(f.dataset.form==='decision')approve(f,e.submitter?.value||'');
 });
 document.addEventListener('change',e=>{
