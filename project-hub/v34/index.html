@@ -36,6 +36,22 @@ main{min-width:0}.topbar{height:60px;background:#fff;border-bottom:1px solid var
 .summarygrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0 8px}.summarygrid>div{font-size:10px;color:#8998aa}.summarygrid b{display:block;color:#354258;font-size:11px;margin-top:5px}
 .cap{font-size:10px;color:#a0aab8;text-transform:uppercase;letter-spacing:.75px;font-weight:670}
 @media(max-width:1200px){.row-button{grid-template-columns:1fr 1fr}.summarygrid{grid-template-columns:repeat(2,1fr)}}@media(max-width:650px){.row-button{grid-template-columns:1fr}.action-grid{grid-template-columns:1fr}.two-column{grid-template-columns:1fr}.role{padding:7px 9px}.summarygrid{grid-template-columns:1fr 1fr}}
+
+.knowledge-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin:0 0 23px}
+.knowledge-card{border:1px solid #e4e8f0;border-radius:12px;background:#fff;padding:18px 19px;min-width:0}
+.knowledge-card h3{font-size:12px;color:#37425a;margin:0 0 10px}
+.knowledge-card p{color:#53617a;font-size:11px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
+.knowledge-card small{display:block;color:#9da7b5;font-size:10px;line-height:1.6;margin-top:12px}
+.knowledge-card .tag{margin-bottom:5px}
+.knowledge-card.position{background:#fcfbff;border-color:#e4e0f2}
+.knowledge-card.decision{background:#fbfcff}
+.knowledge-card .placeholder{font-style:italic;color:#a6afbc}
+.knowledge-form,.resource-form{display:grid;gap:12px}
+.knowledge-form select,.resource-form select{width:100%;border:1px solid #dce2eb;border-radius:8px;padding:10px 11px;background:#fff;color:#35435a}
+.knowledge-form .hint,.resource-form .hint{padding:9px 11px;border:1px solid #eae7f5;border-radius:8px;background:#faf9ff}
+.portfolio-position{display:block;font-size:10px;color:#6b7289;margin-top:8px;line-height:1.5}
+.portfolio-resource{display:block;margin-top:8px}
+@media(max-width:1050px){.knowledge-grid{grid-template-columns:1fr}}
 </style>
 </head><body>
 <div class="layout"><aside><a class="brand" href="./" aria-label="Хатанга - главная"><span class="mark">Х</span><span><div class="brandname">Хатанга</div><div class="brandsub">Project Hub / v3.4</div></span></a><div><div class="navtitle">Рабочее пространство</div><nav id="nav" class="nav"></nav></div><div class="sidefooter">v3.4 - семь вымышленных проектов. Данные локальные, email не отправляется.</div></aside>
@@ -77,6 +93,23 @@ function seed(){
  addEvent('p5',-1,'Сергей','Получен новый запрос','Следующий контакт ещё не назначен.');
  addEvent('p6',-1,'Сергей','Запрошено согласование','Особые условия передачи оборудования.');
  addEvent('p7',-1,'Москва','Передан отчёт об испытаниях',qs[3].answer);
+ // Семь вымышленных примеров. Факты, позиция для клиента и решение по проекту не смешиваются.
+ const examples={
+ p1:['На предыдущем тесте выявлены замечания по связи. Готовность к повторному выезду пока не подтверждена.','Протокол испытаний (демо)','Подготовка следующего этапа продолжается, дата выезда уточняется.','draft','working','Проект продолжаем, ожидаем подтверждение готовности.',''],
+ p2:['Отчёт по пилотной эксплуатации передан заказчику.','Письмо менеджера (демо)','Отчёт по пилоту направлен, ожидаем решение о следующем этапе.','ready','working','Дождаться решения заказчика, затем определить дальнейшие ресурсы.',''],
+ p3:['Технические интерфейсы требуют уточнения до оценки объёма разработки.','Итоги встречи (демо)','Прорабатываем совместимость интерфейсов, сроки пока не подтверждены.','draft','assessing','Перед выделением ресурсов нужна техническая оценка.','Координатор инженерных вопросов (демо)'],
+ p4:['Демонстрация оборудования согласована.','Подтверждение менеджера (демо)','Демонстрация согласована, подтверждаем время и состав оборудования.','ready','working','Типовая демонстрация, новая разработка не требуется.',''],
+ p5:['Получен новый запрос на параметры оборудования.','Обращение клиента (демо)','','draft','assessing','Сначала получить исходные требования и оценить перспективы.',''],
+ p6:['От менеджера получен запрос на специальные условия пилота.','Обращение менеджера (демо)','Условия пилота рассматриваются, решение ещё не принято.','draft','pending','Нужно управленческое решение о выделении оборудования.',''],
+ p7:['Инженеры передали результаты стендовых испытаний.','Сообщение инженерной команды (демо)','Проверки завершены; предлагаем обсудить итоги и последующие действия.','draft','working','Следующий шаг - обсудить результаты с клиентом.','Координатор испытаний (демо)']
+ };
+ projects.forEach(project=>{
+  let x=examples[project.id];
+  project.confirmed={text:x[0],source:x[1],by:'Сергей',at:day(-2)+'T12:00:00'};
+  project.customerPosition={text:x[2],readiness:x[3],by:'Сергей',at:day(-1)+'T10:00:00'};
+  project.resource={status:x[4],note:x[5],by:x[4]==='pending'?'':'Павел (демо)',at:x[4]==='pending'?'':day(-3)+'T11:00:00'};
+  project.techContact=x[6];
+ });
  return {version:34,seq:150,projects,questions:qs,events:e,mails:[{id:'m1',at:day(-6)+'T10:00:00',to:'Москва',pid:'p1',subject:'Вопрос по Заказчику А',body:qs[0].title,kind:'Запрос',status:'draft'},{id:'m2',at:day(-1)+'T15:00:00',to:'Сергей',pid:'p7',subject:'Получен ответ по Заказчику Ж',body:qs[3].answer,kind:'Ответ',status:'draft'}]};
 }
 function valid(d){return d&&d.version===34&&Array.isArray(d.projects)&&Array.isArray(d.questions)&&Array.isArray(d.events)&&Array.isArray(d.mails)}
@@ -113,6 +146,46 @@ function navigate(pageName){page=pageName;render();window.scrollTo(0,0)}
 function setRole(r){if(!ROLES[r])return;role=r;page='main';filter='all';render();window.scrollTo(0,0)}
 function projectSelected(id){if(!p(id))return;selected=id;page='project';render();window.scrollTo(0,0)}
 function stages(project){return '<div class="progress-strip">'+PHASES.map((s,i)=>'<div class="step '+(i<project.stage?'done':i===project.stage?'current':'')+'"><div></div><small>'+esc(s)+'</small></div>').join('')+'</div>'}
+
+const RESOURCE_LABELS={pending:'Решение не принято',assessing:'Оцениваем',working:'Работаем',paused:'Отложено',closed:'Закрыто'};
+function resourceLabel(x){return RESOURCE_LABELS[x?.status]||'Не определено'}
+function resourceTone(x){return x?.status==='closed'?'green':x?.status==='pending'?'warn':x?.status==='paused'?'purple':'green'}
+function positionLabel(x){return x?.readiness==='ready'?'Менеджер отметил: можно сообщить':'Черновик - клиенту не передавать'}
+function knowledgeCards(project){
+ let v=project.confirmed||{},pos=project.customerPosition||{},resource=project.resource||{};
+ return '<div class="knowledge-grid">'+
+ '<div class="knowledge-card"><h3>Что подтверждено</h3>'+(v.text?'<p>'+esc(v.text)+'</p>':'<p class="placeholder">Нет подтверждённых сведений</p>')+
+ '<small>Источник: '+esc(v.source||'Не указан')+'<br>Записал: '+esc(v.by||'')+(v.at?' · '+esc(dt(v.at)):'')+'</small></div>'+
+ '<div class="knowledge-card position"><h3>Что сообщить заказчику</h3>'+tag(positionLabel(pos),pos.readiness==='ready'?'green':'warn')+
+ (pos.text?'<p>'+esc(pos.text)+'</p>':'<p class="placeholder">Формулировка ещё не подготовлена</p>')+
+ '<small>Отметил: '+esc(pos.by||'Не назначен')+(pos.at?' · '+esc(dt(pos.at)):'')+'<br>Отметка менеджера не заменяет формального согласования.</small></div>'+
+ '<div class="knowledge-card decision"><h3>Решение о работе с проектом</h3>'+tag(resourceLabel(resource),resourceTone(resource))+
+ (resource.note?'<p>'+esc(resource.note)+'</p>':'<p class="placeholder">Основание решения пока не записано</p>')+
+ '<small>Решение: '+esc(resource.by||'Ожидается')+(resource.at?' · '+esc(dt(resource.at)):'')+'<br>Инженерный контакт: '+esc(project.techContact||'Не назначен')+'</small></div>'+
+ '</div>';
+}
+function knowledgeForm(project){
+ let fact=project.confirmed||{},position=project.customerPosition||{};
+ return '<form class="knowledge-form" data-form="knowledge" data-pid="'+esc(project.id)+'">'+
+ field('Подтверждённая информация','confirmed','textarea',fact.text||'','Факт, который можно подтвердить по источнику','maxlength="3000"')+
+ field('Источник подтверждения','source','text',fact.source||'','От кого или из какого документа','maxlength="220"')+
+ field('Формулировка для заказчика','position','textarea',position.text||'','Что можно корректно сказать заказчику','maxlength="3000"')+
+ '<div class="two-column"><div class="field"><label>Готовность формулировки</label><select name="readiness"><option value="draft" '+(position.readiness==='ready'?'':'selected')+'>Черновик</option><option value="ready" '+(position.readiness==='ready'?'selected':'')+'>Менеджер считает готовой к передаче</option></select></div>'+
+ field('Единый контакт инженерной стороны (если согласован)','techContact','text',project.techContact||'','Имя или роль; можно оставить пустым','maxlength="120"')+'</div>'+
+ '<div class="hint">Факт и текст для клиента - разные сущности. Источник обязателен для факта. Статус текста устанавливает менеджер; формального согласования здесь пока нет.</div>'+
+ '<button class="btn primary" type="submit">Сохранить информацию</button></form>';
+}
+function resourceForm(project){
+ let r=project.resource||{};
+ return '<form data-form="resource" data-pid="'+esc(project.id)+'" class="resource-form">'+
+ '<div class="field"><label>Решение о дальнейшей работе *</label><select name="resourceStatus">'+
+ [['pending','Решение не принято'],['assessing','Оцениваем'],['working','Работаем'],['paused','Отложено'],['closed','Закрыто']].map(x=>'<option value="'+x[0]+'" '+(r.status===x[0]?'selected':'')+'>'+x[1]+'</option>').join('')+
+ '</select></div>'+
+ field('Основание решения *','resourceNote','textarea',r.note||'','Почему продолжаем, откладываем или закрываем','required maxlength="2000"')+
+ field('Дата повторного контроля (если отложено) *','reviewDate','date',r.status==='paused'?project.next.due:'','','')+
+ '<div class="hint">Закрытый проект не попадает в активные проблемы. При откладывании обязательно назначается дата возврата к вопросу.</div>'+
+ '<button class="btn primary" type="submit">Зафиксировать решение</button></form>';
+}
 function projectInfo(project){
  let s=info(project);
  return '<div class="panel pad section"><div class="cardhead"><div><div class="eyebrow">'+esc(project.client)+'</div><h2 style="font-size:18px">'+esc(project.name)+'</h2><p class="subtitle">'+esc(project.summary)+'</p></div>'+tag(s.label,s.tone)+'</div>'+stages(project)+
