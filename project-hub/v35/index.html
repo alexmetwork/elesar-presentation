@@ -94,7 +94,7 @@ main{min-width:0}.topbar{height:60px;background:#fff;border-bottom:1px solid var
 'use strict';
 const KEY='hatanga-v35-multi-demo-1', PREVIOUS_KEY='hatanga-v34-multi-demo-1', ROLES={leader:'Павел',manager:'Сергей',moscow:'Москва'};
 const PHASES=['Контакт','Согласование','Подготовка','Испытания','Результат'];
-let role='leader',page='main',filter='all',selected='p1',data=load()||seed(),focusAnswerId=null,reviewChoice='customer',openDeferId=null,deferDraft={};
+let role='leader',page='main',filter='all',selected='p1',data=load()||seed(),focusAnswerId=null,reviewChoice='customer',openDeferId=null,earlyReplyId=null,deferDraft={};
 function day(n){let d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+(n||0));return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function now(){return new Date().toISOString()}
 function date(s){if(!s)return 'Не назначена';let m=String(s).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'.'+m[2]+'.'+m[1]:s}
@@ -179,7 +179,7 @@ function field(label,name,type,val,placeholder,extra){return '<div class="field"
 function get(f,n){return String(new FormData(f).get(n)||'').trim()}
 function toast(s){let el=document.getElementById('toast');el.textContent=s;el.classList.add('show');clearTimeout(toast.handle);toast.handle=setTimeout(()=>el.classList.remove('show'),2800)}
 function navigate(pageName){page=pageName;render();window.scrollTo(0,0)}
-function setRole(r){if(!ROLES[r])return;role=r;page='main';filter='all';focusAnswerId=null;openDeferId=null;render();window.scrollTo(0,0)}
+function setRole(r){if(!ROLES[r])return;role=r;page='main';filter='all';focusAnswerId=null;openDeferId=null;earlyReplyId=null;render();window.scrollTo(0,0)}
 function projectSelected(id){if(!p(id))return;selected=id;page='project';focusAnswerId=null;render();window.scrollTo(0,0)}
 function stages(project){return '<div class="progress-strip">'+PHASES.map((s,i)=>'<div class="step '+(i<project.stage?'done':i===project.stage?'current':'')+'"><div></div><small>'+esc(s)+'</small></div>').join('')+'</div>'}
 
@@ -266,7 +266,7 @@ function leader(){
 
 function deferOpen(itemId,text){
  let item=q(itemId);if(role!=='moscow'||!item||item.status!=='waiting')return;
- openDeferId=itemId;
+ openDeferId=itemId;earlyReplyId=null;
  if(text!==undefined)deferDraft[itemId]=text;
  render();
  let el=document.getElementById('question-'+itemId);
@@ -299,7 +299,7 @@ function deferReply(f){
   mail(item.pid,'Сергей','Москва уточнила срок: '+project.client,
    item.title+'\nНовый срок: '+date(dateTarget)+(reason?'\n'+reason:'')+'\nДействия от менеджера пока не требуются.','Изменён срок ответа');
  });
- if(ok){openDeferId=null;delete deferDraft[item.id];render();toast('Срок записан. Вопрос остаётся за Москвой.')}
+ if(ok){openDeferId=null;earlyReplyId=null;delete deferDraft[item.id];render();toast('Срок записан. Вопрос остаётся за Москвой.')}
 }
 
 function questionCard(item){
@@ -310,6 +310,7 @@ function questionCard(item){
  if(deferred)body+='<div class="defer-status">Москва сообщила, что ответит к '+esc(date(item.due))+(item.deferNote?'. '+esc(item.deferNote):'')+'.</div>';
  if(waiting&&role==='moscow'){
   if(openDeferId===item.id)body+=deferForm(item);
+  else if(deferred&&item.due>day()&&earlyReplyId!==item.id)body+='<div class="buttons">'+btn('Ответить раньше','early-reply','data-id="'+esc(item.id)+'"','small')+btn('Изменить срок','defer-open','data-id="'+esc(item.id)+'"','small')+'</div>';
   else body+='<form class="form" data-form="reply" data-id="'+esc(item.id)+'">'+
    field('Ответ по существу *','answer','textarea','','Если информации нет, выбери «Назвать срок ответа»','required maxlength="2500"')+
    '<div class="hint">Готовый ответ перейдёт Сергею для обработки. Если ответа пока нет, назначь свою дату.</div>'+
@@ -541,7 +542,7 @@ function reply(f){
   item.answer=text;item.answered=now();item.status='answered';item.deferredUntil='';item.deferNote='';
   rec(item.pid,'Москва','Получен технический ответ',item.title+'\n'+text);
   mail(item.pid,'Сергей','Ответ по '+p(item.pid).client,item.title+'\n'+text,'Ответ');
- });if(ok){render();toast('Ответ сохранён. Сергей увидит задачу на обработку.')}
+ });if(ok){earlyReplyId=null;render();toast('Ответ сохранён. Сергей увидит задачу на обработку.')}
 }
 function close(f){
  if(role!=='manager')return;
@@ -683,6 +684,7 @@ document.addEventListener('click',e=>{
  if(act==='back'){navigate('main');return}
  if(act==='role'){setRole(b.dataset.role);return}
  if(act==='filter'){filter=b.dataset.value;render();return}
+ if(act==='early-reply'&&role==='moscow'){earlyReplyId=b.dataset.id;openDeferId=null;render();return}
  if(act==='defer-open'&&role==='moscow'){deferOpen(b.dataset.id);return}
  if(act==='defer-cancel'&&role==='moscow'){openDeferId=null;render();return}
  if(act==='remind'&&role==='manager'){remind(b.dataset.id,false);return}
