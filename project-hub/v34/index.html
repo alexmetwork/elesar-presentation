@@ -58,6 +58,27 @@ main{min-width:0}.topbar{height:60px;background:#fff;border-bottom:1px solid var
 .manager-action .compact-desc{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
 .manager-action .buttons{margin-top:12px}
 .manager-action .buttons .btn{white-space:normal;text-align:center}
+
+.review-panel{border:1px solid #dcd7f1;border-radius:13px;background:#fff;padding:22px 24px;margin:0 0 23px;box-shadow:0 7px 30px #4f468916;scroll-margin-top:15px}
+.review-panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:18px}
+.review-panel-head h2{font-size:19px;letter-spacing:-.3px;line-height:1.35;color:#2d3753}
+.review-context{background:#f8f7fd;border:1px solid #e6e2f5;border-radius:11px;padding:17px 19px;margin-bottom:18px}
+.review-label{font-size:10px;font-weight:700;color:#727e96;margin-bottom:6px;letter-spacing:.35px}
+.review-question{font-size:12px;color:#414f67;line-height:1.6}
+.review-answer{font-size:15px;font-weight:600;line-height:1.7;color:#2e3b52;white-space:pre-wrap;overflow-wrap:anywhere}
+.review-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:10px 0 18px}
+.review-choice{border:1px solid #e0e4eb;border-radius:9px;background:#fff;padding:12px 13px;text-align:left;color:#53617a;min-width:0}
+.review-choice:hover{border-color:#b9b1e6;background:#faf9ff}
+.review-choice.active{background:#f0eefa;border-color:#9388d5}
+.review-choice strong,.review-choice span{display:block;line-height:1.45}
+.review-choice strong{font-size:12px;color:#424d66}
+.review-choice span{font-size:10px;color:#818e9e;margin-top:5px}
+.review-form{display:grid;gap:13px}
+.review-owner{background:#f9fafc;border:1px solid #e4e8ee;border-radius:8px;padding:10px 12px}
+.review-owner strong{display:block;font-size:12px;color:#35415a}
+.review-owner small{display:block;font-size:10px;color:#9aa3b0;margin-top:3px}
+.review-explain{font-size:11px;color:#7a879a;line-height:1.65}
+@media(max-width:680px){.review-panel{padding:16px}.review-options{grid-template-columns:1fr}}
 </style>
 </head><body>
 <div class="layout"><aside><a class="brand" href="./" aria-label="Хатанга - главная"><span class="mark">Х</span><span><div class="brandname">Хатанга</div><div class="brandsub">Project Hub / v3.4</div></span></a><div><div class="navtitle">Рабочее пространство</div><nav id="nav" class="nav"></nav></div><div class="sidefooter">v3.4 - семь вымышленных проектов. Данные локальные, email не отправляется.</div></aside>
@@ -67,7 +88,7 @@ main{min-width:0}.topbar{height:60px;background:#fff;border-bottom:1px solid var
 'use strict';
 const KEY='hatanga-v34-multi-demo-1', ROLES={leader:'Павел',manager:'Сергей',moscow:'Москва'};
 const PHASES=['Контакт','Согласование','Подготовка','Испытания','Результат'];
-let role='leader',page='main',filter='all',selected='p1',data=load()||seed();
+let role='leader',page='main',filter='all',selected='p1',data=load()||seed(),focusAnswerId=null,reviewChoice='customer';
 function day(n){let d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+(n||0));return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function now(){return new Date().toISOString()}
 function date(s){if(!s)return 'Не назначена';let m=String(s).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'.'+m[2]+'.'+m[1]:s}
@@ -151,8 +172,8 @@ function field(label,name,type,val,placeholder,extra){return '<div class="field"
 function get(f,n){return String(new FormData(f).get(n)||'').trim()}
 function toast(s){let el=document.getElementById('toast');el.textContent=s;el.classList.add('show');clearTimeout(toast.handle);toast.handle=setTimeout(()=>el.classList.remove('show'),2800)}
 function navigate(pageName){page=pageName;render();window.scrollTo(0,0)}
-function setRole(r){if(!ROLES[r])return;role=r;page='main';filter='all';render();window.scrollTo(0,0)}
-function projectSelected(id){if(!p(id))return;selected=id;page='project';render();window.scrollTo(0,0)}
+function setRole(r){if(!ROLES[r])return;role=r;page='main';filter='all';focusAnswerId=null;render();window.scrollTo(0,0)}
+function projectSelected(id){if(!p(id))return;selected=id;page='project';focusAnswerId=null;render();window.scrollTo(0,0)}
 function stages(project){return '<div class="progress-strip">'+PHASES.map((s,i)=>'<div class="step '+(i<project.stage?'done':i===project.stage?'current':'')+'"><div></div><small>'+esc(s)+'</small></div>').join('')+'</div>'}
 
 const RESOURCE_LABELS={pending:'Решение не принято',assessing:'Оцениваем',working:'Работаем',paused:'Отложено',closed:'Закрыто'};
@@ -242,9 +263,7 @@ function questionCard(item){
  if(status==='waiting'&&role==='moscow')body+='<form class="form" data-form="reply" data-id="'+esc(item.id)+'">'+field('Ваш ответ *','answer','textarea','','Кратко: что известно, ограничения, следующий ориентир','required maxlength="2500"')+'<div class="hint">Ответ сохранится в истории, Сергей получит уведомление.</div><button class="btn primary" type="submit">Отправить ответ</button></form>';
  if(status==='waiting'&&role==='manager')body+='<div class="buttons">'+btn('Напомнить Москве','remind','data-id="'+esc(item.id)+'"','small')+'</div>';
  if(status==='answered'){body+='<div class="line"></div><div class="factlabel">Ответ Москвы</div><p>'+esc(item.answer)+'</p>';
- if(role==='manager')body+='<form class="form" data-form="close" data-id="'+esc(item.id)+'">'+field('Следующее действие *','next','text','','Например: согласовать выезд','required maxlength="230"')+
- '<div class="two-column">'+field('Дата контроля *','due','date',day(3),'','required')+'</div>'+
- '<div class="hint">Закрываем ответ и фиксируем следующий шаг менеджера.</div><button class="btn primary" type="submit">Принять ответ и назначить контроль</button></form>';
+ if(role==='manager')body+='<div class="buttons">'+btn('Определить следующий шаг','review-answer','data-id="'+esc(item.id)+'"','primary small')+'</div>';
  }
  if(role==='leader'&&status==='waiting')body+='<div class="buttons">'+btn('Напомнить Сергею о контроле','leader-remind','data-id="'+esc(item.id)+'"','small')+'</div>';
  body+='</div>';return body;
@@ -338,6 +357,7 @@ function managerActionCards(){
   '<div class="manager-action-title">'+esc(a.title)+'</div><div class="compact-desc">'+esc(a.description)+'</div>'+
   '<div class="compact-foot"><span>Контроль: '+esc(date(a.due))+'</span></div><div class="buttons">';
   if(direct)markup+=btn(a.buttonTitle,'remind','data-id="'+esc(a.questionId)+'"','primary small')+' '+btn('Открыть вопрос','manager-focus','data-id="'+esc(project.id)+'" data-focus="'+esc(a.focus)+'"','small');
+  else if(a.label==='Получен ответ')markup+=btn('Разобрать ответ и выбрать действие','review-answer','data-id="'+esc(a.questionId)+'"','primary small');
   else markup+=btn(a.buttonTitle,'manager-focus','data-id="'+esc(project.id)+'" data-focus="'+esc(a.focus||'')+'"','primary small');
   return markup+'</div></div>';
  }
@@ -348,9 +368,49 @@ function managerActionCards(){
   render:htmlCard
  };
 }
+
+function nextWorkday(){
+ let d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+1);
+ while(d.getDay()===0||d.getDay()===6)d.setDate(d.getDate()+1);
+ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function answerSuggestions(item){
+ // Текстовые подсказки для демонстрации, не автоматический вывод о достоверности ответа.
+ let testing=/испытан|провер|тест|протокол/i.test(item.title+' '+item.answer);
+ return {
+  customer:testing?'Связаться с заказчиком и согласовать обсуждение результатов испытаний':'Связаться с заказчиком и обсудить полученный ответ',
+  moscow:testing?'Запросить у Москвы протокол и уточнения по результатам испытаний':'Запросить у Москвы уточнение по полученному ответу'
+ };
+}
+function answerReviewPanel(){
+ if(role!=='manager'||!focusAnswerId)return '';
+ let item=q(focusAnswerId);
+ if(!item||item.status!=='answered')return '';
+ let project=p(item.pid),suggestions=answerSuggestions(item),next=reviewChoice==='moscow'?suggestions.moscow:reviewChoice==='custom'?'':suggestions.customer;
+ let choices=[['customer','Обсудить с заказчиком','Сергей связывается с клиентом'],['moscow','Запросить уточнения','Новый вопрос московской стороне'],['custom','Другой следующий шаг','Сформулирую самостоятельно']];
+ let buttons=choices.map(x=>'<button type="button" class="review-choice '+(reviewChoice===x[0]?'active':'')+'" data-action="review-choice" data-choice="'+x[0]+'" aria-pressed="'+(reviewChoice===x[0]?'true':'false')+'"><strong>'+esc(x[1])+'</strong><span>'+esc(x[2])+'</span></button>').join('');
+ return '<section class="review-panel" id="review-answer-panel"><div class="review-panel-head"><div><div class="eyebrow">'+esc(project?.client||'')+' / '+esc(project?.name||'')+'</div><h2>Москва ответила. Что делаем дальше?</h2></div>'+btn('Закрыть','close-review','','small')+'</div>'+
+ '<div class="review-context"><div class="review-label">Исходный вопрос</div><div class="review-question">'+esc(item.title)+'</div><div class="review-label" style="margin-top:15px">Ответ Москвы</div><div class="review-answer">'+esc(item.answer)+'</div></div>'+
+ '<div class="review-label">Выбери дальнейшее действие</div><div class="review-options">'+buttons+'</div>'+
+ '<form class="review-form" data-form="close" data-id="'+esc(item.id)+'">'+
+ field('Следующий шаг *','next','text',next,'Что конкретно сделаем','required maxlength="230"')+
+ '<div class="two-column">'+field('Когда вернуться к вопросу *','due','date',nextWorkday(),'','required')+
+ '<div class="review-owner"><div class="review-label">Кому поручаем</div><strong>'+(reviewChoice==='moscow'?'Москва':'Сергей')+'</strong><small>'+(reviewChoice==='moscow'?'Система создаст вопрос для Москвы':'Менеджер сам контролирует результат')+'</small></div></div>'+
+ '<input name="route" type="hidden" value="'+(reviewChoice==='moscow'?'moscow':'manager')+'">'+
+ '<div class="review-explain">Это вариант следующего шага, а не автоматически согласованное решение. Можешь изменить текст и контрольную дату. Исходный ответ сохранится в истории.</div>'+
+ '<div class="buttons"><button type="submit" class="btn primary">Сохранить следующий шаг</button>'+btn('Посмотреть весь проект','open','data-id="'+esc(item.pid)+'"','small')+'</div></form></section>';
+}
+function showReview(qid){
+ let item=q(qid);
+ if(role!=='manager'||!item||item.status!=='answered')return;
+ focusAnswerId=item.id;reviewChoice='customer';page='main';render();
+ let el=document.getElementById('review-answer-panel');
+ if(el&&el.scrollIntoView)el.scrollIntoView({behavior:'smooth',block:'start'});
+ else window.scrollTo(0,0);
+}
 function manager(){
  let actions=managerActionCards();
- return '<div class="note"><strong>Что требуется от Сергея:</strong> обработать новые ответы, запросить просроченную информацию, сделать следующий шаг с заказчиком или назначить контроль там, где он отсутствует. Вести разработку оборудования не нужно.</div>'+
+ return answerReviewPanel()+'<div class="note"><strong>Что требуется от Сергея:</strong> обработать новые ответы, запросить просроченную информацию, сделать следующий шаг с заказчиком или назначить контроль там, где он отсутствует. Вести разработку оборудования не нужно.</div>'+
  '<div class="stats">'+metric('Проекты',data.projects.length,'Всего')+metric('Сделать сейчас',actions.attention.length,'Действия и просрочки')+metric('В планах',actions.later.length,'Следующие контрольные даты')+metric('Ждём других',actions.waiting.length,'Ответы и решения')+'</div>'+
  '<div class="two"><div>'+
  box('Сделать сейчас','Нажми на конкретное действие, а не просто на карточку проекта.',
@@ -420,15 +480,33 @@ function reply(f){
  });if(ok){render();toast('Ответ сохранён. Сергей увидит задачу на обработку.')}
 }
 function close(f){
- if(role!=='manager')return;let item=q(f.dataset.id),next=get(f,'next'),due=get(f,'due');
- if(!item||item.status!=='answered'||!next||!due)return toast('Нужно указать следующий шаг и дату.');
+ if(role!=='manager')return;
+ let item=q(f.dataset.id),next=get(f,'next'),due=get(f,'due'),route=get(f,'route')==='moscow'?'moscow':'manager';
+ if(!item||item.status!=='answered'||!next||!due)return toast('Укажи следующий шаг и дату контроля.');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(due))return toast('Проверь контрольную дату.');
+ let project=p(item.pid);if(!project)return;
+ if(route==='moscow'&&['paused','closed'].includes(project.resource?.status))return toast('Вопросы Москве доступны только в действующем проекте.');
  let ok=tx(()=>{
-  item.status='closed';item.closed=now();p(item.pid).next={title:next,owner:'manager',due};
-  rec(item.pid,'Сергей','Ответ обработан, следующий контроль назначен',item.title+'\nСледующий шаг: '+next+'\nСрок: '+date(due));
-  mail(item.pid,'Павел','Проект обновлён: '+p(item.pid).client,'Следующий шаг: '+next+'\nКонтроль: '+date(due),'Результат');
- });if(ok){render();toast('Ответ обработан. Павел увидит следующий шаг.')}
+  item.status='closed';item.closed=now();
+  project.next={title:next,owner:route,due};
+  rec(item.pid,'Сергей','Ответ обработан, следующий контроль назначен',
+   'Исходный вопрос: '+item.title+'\nОтвет Москвы: '+item.answer+'\nСледующий шаг: '+next+'\nУ кого мяч: '+owner(route)+'\nКонтроль: '+date(due));
+  if(route==='moscow'){
+   let old=questions(item.pid).find(v=>v.status==='waiting'&&v.title===next);
+   if(old){let before=old.due;old.due=due;rec(item.pid,'Сергей','Актуализирован технический запрос',next+'\nКонтроль: '+date(before)+' -> '+date(due))}
+   else{
+    data.questions.push({id:id('q'),pid:item.pid,title:next,
+     details:'Уточнение после ответа на вопрос: '+item.title+'\nПолученный ответ: '+item.answer,
+     due,status:'waiting',answer:'',created:now(),answered:'',closed:''});
+    rec(item.pid,'Сергей','Новый технический запрос',next+'\nКонтроль до '+date(due));
+   }
+   mail(item.pid,'Москва','Уточнение по '+project.client,next+'\nКонтроль: '+date(due),'Запрос');
+  }
+  mail(item.pid,'Павел','Обновлён проект: '+project.client,
+   'Ответ Москвы обработан.\nСледующий шаг: '+next+'\nОтветственный: '+owner(route)+'\nКонтроль: '+date(due),'Результат');
+ });
+ if(ok){focusAnswerId=null;render();toast('Следующий шаг сохранён. История и контроль обновлены.')}
 }
-
 function update(f){
  if(role!=='manager')return;let project=p(f.dataset.pid),note=get(f,'note'),next=get(f,'next'),due=get(f,'due'),newOwner=get(f,'owner');
  if(!project||project.resource?.status==='closed')return toast('Закрытый проект может возобновить только Павел.');
@@ -534,6 +612,9 @@ document.addEventListener('click',e=>{
  let act=b.dataset.action;
  if(act==='page'){navigate(b.dataset.page);return}
  if(act==='open'){projectSelected(b.dataset.id);return}
+ if(act==='review-answer'){showReview(b.dataset.id);return}
+ if(act==='review-choice'&&role==='manager'&&focusAnswerId){reviewChoice=b.dataset.choice==='moscow'?'moscow':b.dataset.choice==='custom'?'custom':'customer';render();return}
+ if(act==='close-review'){focusAnswerId=null;render();return}
  if(act==='manager-focus'){projectSelected(b.dataset.id);if(b.dataset.focus){let focus=b.dataset.focus;setTimeout(()=>{let el=document.getElementById(focus);if(el&&el.scrollIntoView)el.scrollIntoView({behavior:'smooth',block:'center'});},0)}return}
  if(act==='back'){navigate('main');return}
  if(act==='role'){setRole(b.dataset.role);return}
