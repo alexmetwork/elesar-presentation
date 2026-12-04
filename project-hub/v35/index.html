@@ -79,6 +79,12 @@ main{min-width:0}.topbar{height:60px;background:#fff;border-bottom:1px solid var
 .review-owner small{display:block;font-size:10px;color:#9aa3b0;margin-top:3px}
 .review-explain{font-size:11px;color:#7a879a;line-height:1.65}
 @media(max-width:680px){.review-panel{padding:16px}.review-options{grid-template-columns:1fr}}
+
+.defer-form{padding:14px 16px;border:1px solid #e8e2f5;border-radius:10px;background:#faf9ff}
+.defer-note{color:#736d8c;font-size:11px;line-height:1.6}
+.defer-status{background:#f7f5fc;border-left:3px solid #9c91d5;padding:9px 12px;color:#625b86;font-size:11px;line-height:1.6;margin:11px 0}
+.qa .buttons{display:flex;flex-wrap:wrap;gap:8px}
+.qa .buttons .btn{white-space:normal}
 </style>
 </head><body>
 <div class="layout"><aside><a class="brand" href="./" aria-label="Хатанга - главная"><span class="mark">Х</span><span><div class="brandname">Хатанга</div><div class="brandsub">Project Hub / v3.5</div></span></a><div><div class="navtitle">Рабочее пространство</div><nav id="nav" class="nav"></nav></div><div class="sidefooter">v3.5 - контроль сроков ответа. Данные локальные, email не отправляется.</div></aside>
@@ -88,7 +94,7 @@ main{min-width:0}.topbar{height:60px;background:#fff;border-bottom:1px solid var
 'use strict';
 const KEY='hatanga-v35-multi-demo-1', PREVIOUS_KEY='hatanga-v34-multi-demo-1', ROLES={leader:'Павел',manager:'Сергей',moscow:'Москва'};
 const PHASES=['Контакт','Согласование','Подготовка','Испытания','Результат'];
-let role='leader',page='main',filter='all',selected='p1',data=load()||seed(),focusAnswerId=null,reviewChoice='customer';
+let role='leader',page='main',filter='all',selected='p1',data=load()||seed(),focusAnswerId=null,reviewChoice='customer',openDeferId=null,deferDraft={};
 function day(n){let d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()+(n||0));return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function now(){return new Date().toISOString()}
 function date(s){if(!s)return 'Не назначена';let m=String(s).match(/^(\d{4})-(\d{2})-(\d{2})/);return m?m[3]+'.'+m[2]+'.'+m[1]:s}
@@ -161,7 +167,7 @@ function info(project){
  if(project.resource?.status==='paused')return {category:'manager',label:'Проект отложен',detail:project.next.title,owner:'Сергей',due:project.next.due,tone:overdue(project.next.due)?'red':'purple'};
  if(project.approval&&project.approval.status==='pending')return {category:'leader',label:'Нужно решение Павла',detail:project.approval.title,owner:'Павел',due:project.next.due,tone:'warn'};
  if(ans.length)return {category:'manager',label:'Ответ ждёт обработки',detail:ans[0].title,owner:'Сергей',due:'',tone:'purple'};
- if(wait.length){wait.sort((a,b)=>a.due.localeCompare(b.due));let x=wait[0];return {category:'moscow',label:overdue(x.due)?'Москва просрочила ответ':'Ожидаем Москву',detail:x.title,owner:'Москва',due:x.due,tone:overdue(x.due)?'red':'warn'} }
+ if(wait.length){wait.sort((a,b)=>a.due.localeCompare(b.due));let x=wait[0];return {category:'moscow',label:overdue(x.due)?'Москва просрочила ответ':x.deferredUntil?'Москва сообщила срок ответа':'Ожидаем Москву',detail:x.title+(x.deferredUntil?' · Ожидается к '+date(x.due):''),owner:'Москва',due:x.due,tone:overdue(x.due)?'red':'warn'} }
  if(!project.next.title||!project.next.due||!project.next.owner)return {category:'none',label:'Нет следующего контроля',detail:'Требуется назначить действие, ответственного и срок',owner:'Не назначен',due:'',tone:'red'};
  return {category:project.next.owner,label:project.resource?.status==='paused'?'Проект отложен':project.next.owner==='customer'?'Ожидаем заказчика':project.next.owner==='leader'?'Нужно решение Павла':'Следующий шаг определён',detail:project.next.title,owner:owner(project.next.owner),due:project.next.due,tone:overdue(project.next.due)?'red':project.next.owner==='manager'?'green':'warn'};
 }
@@ -173,7 +179,7 @@ function field(label,name,type,val,placeholder,extra){return '<div class="field"
 function get(f,n){return String(new FormData(f).get(n)||'').trim()}
 function toast(s){let el=document.getElementById('toast');el.textContent=s;el.classList.add('show');clearTimeout(toast.handle);toast.handle=setTimeout(()=>el.classList.remove('show'),2800)}
 function navigate(pageName){page=pageName;render();window.scrollTo(0,0)}
-function setRole(r){if(!ROLES[r])return;role=r;page='main';filter='all';focusAnswerId=null;render();window.scrollTo(0,0)}
+function setRole(r){if(!ROLES[r])return;role=r;page='main';filter='all';focusAnswerId=null;openDeferId=null;render();window.scrollTo(0,0)}
 function projectSelected(id){if(!p(id))return;selected=id;page='project';focusAnswerId=null;render();window.scrollTo(0,0)}
 function stages(project){return '<div class="progress-strip">'+PHASES.map((s,i)=>'<div class="step '+(i<project.stage?'done':i===project.stage?'current':'')+'"><div></div><small>'+esc(s)+'</small></div>').join('')+'</div>'}
 
@@ -257,17 +263,65 @@ function leader(){
  '</div><div>'+box('Что проверяем','Павел работает по исключениям.','<div class="card"><h3>Наблюдение без микроменеджмента</h3><p>Если у проекта есть следующий шаг, срок и ответственный, Павел видит их сразу. Подробности доступны по клику, а для задержек и решений предусмотрены отдельные действия.</p></div>')+
  box('Пример уведомлений','Демо создаёт записи, но не отправляет email.','<div class="note">После вопроса Москва должна получить письмо; после ответа - Сергей. Руководитель увидит смену статуса без чтения цепочки переписки.</div>')+'</div></div>';
 }
+
+function deferOpen(itemId,text){
+ let item=q(itemId);if(role!=='moscow'||!item||item.status!=='waiting')return;
+ openDeferId=itemId;
+ if(text!==undefined)deferDraft[itemId]=text;
+ render();
+ let el=document.getElementById('question-'+itemId);
+ if(el&&el.scrollIntoView)el.scrollIntoView({behavior:'smooth',block:'center'});
+}
+function looksLikeDeferral(text){
+ return /(не могу.{0,18}ответить|ответить.{0,18}невозмож|смогу.{0,35}ответить|отвечу.{0,15}(через|позже|к|до)|ответ.{0,8}(дам|будет).{0,15}(позже|через))/i.test(text);
+}
+function deferForm(item){
+ let draft=deferDraft[item.id]===undefined?(item.deferNote||''):deferDraft[item.id];
+ return '<form data-form="defer" data-id="'+esc(item.id)+'" class="form defer-form">'+
+ '<div class="defer-note">Это не готовый технический ответ. Вопрос остаётся за Москвой до следующего срока, а Сергей увидит только обновлённую дату ожидания.</div>'+
+ field('Когда сможете ответить *','due','date',item.deferredUntil&&item.due>day()?item.due:day(7),'','required')+
+ field('Комментарий (необязательно)','note','textarea',draft,'Например: после получения результатов испытаний','maxlength="1400"')+
+ '<div class="buttons"><button type="submit" class="btn primary">Зафиксировать срок ответа</button>'+btn('Вернуться к ответу','defer-cancel','data-id="'+esc(item.id)+'"','small')+'</div></form>';
+}
+function deferReply(f){
+ if(role!=='moscow')return;
+ let item=q(f.dataset.id),dateTarget=get(f,'due'),reason=get(f,'note');
+ if(!item||item.status!=='waiting')return;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(dateTarget)||dateTarget<=day())return toast('Укажи будущую дату ответа.');
+ if(dateTarget===item.due&&reason===(item.deferNote||''))return toast('Срок и комментарий не изменились.');
+ let oldDue=item.due,project=p(item.pid);
+ let ok=tx(()=>{
+  item.due=dateTarget;item.deferredUntil=dateTarget;item.deferNote=reason;item.deferredAt=now();
+  rec(item.pid,'Москва','Назван новый срок технического ответа',
+  'Вопрос: '+item.title+'\nБыло: '+date(oldDue)+'\nОтвет будет к: '+date(dateTarget)+(reason?'\nКомментарий: '+reason:'')+'\nВопрос остаётся за Москвой.');
+  let open=questions(item.pid).filter(x=>x.status==='waiting').sort((a,b)=>a.due.localeCompare(b.due));
+  if(open.length&&project.next.owner==='moscow')project.next={title:open[0].title,owner:'moscow',due:open[0].due};
+  mail(item.pid,'Сергей','Москва уточнила срок: '+project.client,
+   item.title+'\nНовый срок: '+date(dateTarget)+(reason?'\n'+reason:'')+'\nДействия от менеджера пока не требуются.','Изменён срок ответа');
+ });
+ if(ok){openDeferId=null;delete deferDraft[item.id];render();toast('Срок записан. Вопрос остаётся за Москвой.')}
+}
+
 function questionCard(item){
- let project=p(item.pid),status=item.status;
- let body='<div class="qa" id="question-'+esc(item.id)+'"><div class="qa-head"><div class="qa-title">'+esc(item.title)+'</div>'+tag(status==='waiting'?overdue(item.due)?'Просрочен':'Ожидает ответа':status==='answered'?'Ответ получен':'Обработан',status==='waiting'?(overdue(item.due)?'red':'warn'):status==='answered'?'purple':'green')+'</div>'+
+ let project=p(item.pid),status=item.status,waiting=status==='waiting',deferred=waiting&&!!item.deferredUntil;
+ let stateLabel=waiting?overdue(item.due)?'Просрочен':deferred?'Ответ ожидается к '+date(item.due):'Ожидает ответа':status==='answered'?'Ответ получен':'Обработан';
+ let body='<div class="qa" id="question-'+esc(item.id)+'"><div class="qa-head"><div class="qa-title">'+esc(item.title)+'</div>'+tag(stateLabel,waiting?(overdue(item.due)?'red':'warn'):status==='answered'?'purple':'green')+'</div>'+
  '<p>'+esc(item.details||'')+'</p><div class="qa-meta">'+esc(project?.client||'')+' · Контроль '+esc(date(item.due))+'</div>';
- if(status==='waiting'&&role==='moscow')body+='<form class="form" data-form="reply" data-id="'+esc(item.id)+'">'+field('Ваш ответ *','answer','textarea','','Кратко: что известно, ограничения, следующий ориентир','required maxlength="2500"')+'<div class="hint">Ответ сохранится в истории, Сергей получит уведомление.</div><button class="btn primary" type="submit">Отправить ответ</button></form>';
- if(status==='waiting'&&role==='manager')body+='<div class="buttons">'+btn('Напомнить Москве','remind','data-id="'+esc(item.id)+'"','small')+'</div>';
- if(status==='answered'){body+='<div class="line"></div><div class="factlabel">Ответ Москвы</div><p>'+esc(item.answer)+'</p>';
- if(role==='manager')body+='<div class="buttons">'+btn('Определить следующий шаг','review-answer','data-id="'+esc(item.id)+'"','primary small')+'</div>';
+ if(deferred)body+='<div class="defer-status">Москва сообщила, что ответит к '+esc(date(item.due))+(item.deferNote?'. '+esc(item.deferNote):'')+'.</div>';
+ if(waiting&&role==='moscow'){
+  if(openDeferId===item.id)body+=deferForm(item);
+  else body+='<form class="form" data-form="reply" data-id="'+esc(item.id)+'">'+
+   field('Ответ по существу *','answer','textarea','','Если информации нет, выбери «Назвать срок ответа»','required maxlength="2500"')+
+   '<div class="hint">Готовый ответ перейдёт Сергею для обработки. Если ответа пока нет, назначь свою дату.</div>'+
+   '<div class="buttons"><button class="btn primary" type="submit">Отправить ответ</button>'+btn('Назвать срок ответа','defer-open','data-id="'+esc(item.id)+'"','small')+'</div></form>';
  }
- if(role==='leader'&&status==='waiting')body+='<div class="buttons">'+btn('Напомнить Сергею о контроле','leader-remind','data-id="'+esc(item.id)+'"','small')+'</div>';
- body+='</div>';return body;
+ if(waiting&&role==='manager')body+='<div class="buttons">'+btn('Напомнить Москве','remind','data-id="'+esc(item.id)+'"','small')+'</div>';
+ if(status==='answered'){
+  body+='<div class="line"></div><div class="factlabel">Ответ Москвы</div><p>'+esc(item.answer)+'</p>';
+  if(role==='manager')body+='<div class="buttons">'+btn('Определить следующий шаг','review-answer','data-id="'+esc(item.id)+'"','primary small')+'</div>';
+ }
+ if(role==='leader'&&waiting)body+='<div class="buttons">'+btn('Напомнить Сергею о контроле','leader-remind','data-id="'+esc(item.id)+'"','small')+'</div>';
+ return body+'</div>';
 }
 function askForm(project){
  return '<form id="manager-ask" class="form" data-form="ask" data-pid="'+esc(project.id)+'">'+field('Вопрос Москве *','title','textarea','','Что именно нужно уточнить?','required maxlength="500"')+
@@ -344,7 +398,7 @@ function managerActionCards(){
   }
   unanswered.forEach(item=>{
    if(overdue(item.due))entry(project,'Просрочен ответ Москвы','Напомнить Москве',item.title,item.due,'attention','question-'+item.id,'Отправить напоминание',item.id);
-   else entry(project,'Ждём Москву','Ответ ожидается',item.title,item.due,'waiting','question-'+item.id,'Открыть вопрос',item.id);
+   else entry(project,item.deferredUntil?'Москва сообщила срок ответа':'Ждём Москву','Ответ ожидается'+(item.deferNote?': '+item.deferNote:''),item.due,'waiting','question-'+item.id,'Открыть вопрос',item.id);
   });
  });
  function urgentScore(a){return a.label==='Получен ответ'?0:a.label==='Просрочен ответ Москвы'?1:a.label==='Без контроля'?2:3}
@@ -424,16 +478,24 @@ function manager(){
  data.projects.map(project=>'<div class="compact-project"><div class="compact-top"><div><div class="compact-client">'+esc(project.client)+'</div><div class="compact-name">'+esc(project.name)+'</div></div>'+tag(info(project).label,info(project).tone)+'</div><div class="buttons">'+btn('Открыть','open','data-id="'+esc(project.id)+'"','small')+'</div></div>').join(''))+
  '</div></div>';
 }
+
 function moscow(){
- let list=pending().slice().sort((a,b)=>a.due.localeCompare(b.due)),answered=data.questions.filter(x=>x.answer);
- return '<div class="note">Взгляд Москвы: только адресованные технические вопросы. Разработку, тестовые стенды и внутренние задачи московской команды здесь не ведём.</div>'+
- '<div class="stats">'+metric('Ответить',list.length,'Открытые вопросы')+metric('Просрочено',list.filter(x=>overdue(x.due)).length,'Просроченные ответы')+metric('Ответил ранее',answered.length,'История ответов')+metric('Проектов с вопросами',new Set(list.map(q=>q.pid)).size,'Только нужные обращения')+'</div>'+
- '<div class="two"><div>'+box('Мои запросы','Прочитать, ответить и отправить. Ничего лишнего.',
- list.length?list.map(questionCard).join(''):'<div class="panel empty">Новых запросов нет. От вас ничего не требуется.</div>')+
- '</div><div>'+box('Ранее отвечал','Система сама сохраняет ваши ответы.',
- answered.length?answered.slice().reverse().map(questionCard).join(''):'<div class="panel empty">Ответов ещё нет.</div>')+
- box('Правило для Москвы','Достаточно краткого результата.',
- '<div class="note">После отправки ответа вопрос исчезнет из списка открытых. Сергей увидит ответ и назначит дальнейшие действия, а Павел - обновлённое состояние проекта.</div>')+'</div></div>';
+ let list=pending().slice().sort((a,b)=>a.due.localeCompare(b.due)),
+ current=list.filter(x=>!x.deferredUntil||x.due<=day()),
+ planned=list.filter(x=>!!x.deferredUntil&&x.due>day()),
+ answered=data.questions.filter(x=>x.status==='answered'||x.status==='closed'&&x.answer);
+ return '<div class="note">Здесь только вопросы Москвы. Если пока не можете ответить, назначьте дату ответа. Сергей не получит лишнюю задачу, а вопрос останется под вашим контролем.</div>'+
+ '<div class="stats">'+metric('Ответить',current.length,'Требуют информации сейчас')+
+ metric('Запланировано',planned.length,'Ответ обещан к дате')+
+ metric('Просрочено',list.filter(x=>overdue(x.due)).length,'По контрольной дате')+
+ metric('Ответил ранее',answered.length,'Ответы в истории')+'</div>'+
+ '<div class="two"><div>'+
+ box('Нужен ответ','Вопросы, по которым ждут решение или срок.',current.length?current.map(questionCard).join(''):'<div class="panel empty">Сейчас нет вопросов, требующих ответа.</div>')+
+ box('Вернуться к сроку','Здесь остаются вопросы, по которым обещана информация позже.',planned.length?planned.map(questionCard).join(''):'<div class="panel empty">Запланированных ответов нет.</div>')+
+ '</div><div>'+box('Мои предыдущие ответы','Только ответы по существу, не обещания ответить позже.',
+ answered.length?answered.slice().reverse().map(questionCard).join(''):'<div class="panel empty">Ответов пока нет.</div>')+
+ box('Правило для Москвы','Вопрос не закрывается от обещания ответить позже.',
+ '<div class="note">Новый срок записывается в историю. Когда он наступит, вопрос снова попадёт в «Нужен ответ». Почтовые напоминания в этой версии пока не отправляются.</div>')+'</div></div>';
 }
 function history(){
  return box('История семи проектов','Запросы, ответы, изменения, решения и напоминания.',
@@ -474,8 +536,9 @@ function ask(f){
 function reply(f){
  if(role!=='moscow')return;let item=q(f.dataset.id),text=get(f,'answer');
  if(!item||item.status!=='waiting'||!text)return toast('Нужен ответ на открытый вопрос.');
+ if(looksLikeDeferral(text)){deferOpen(item.id,text);toast('Похоже, срок ответа пока неизвестен. Назначь дату, вопрос останется за Москвой.');return}
  let ok=tx(()=>{
-  item.answer=text;item.answered=now();item.status='answered';
+  item.answer=text;item.answered=now();item.status='answered';item.deferredUntil='';item.deferNote='';
   rec(item.pid,'Москва','Получен технический ответ',item.title+'\n'+text);
   mail(item.pid,'Сергей','Ответ по '+p(item.pid).client,item.title+'\n'+text,'Ответ');
  });if(ok){render();toast('Ответ сохранён. Сергей увидит задачу на обработку.')}
@@ -620,6 +683,8 @@ document.addEventListener('click',e=>{
  if(act==='back'){navigate('main');return}
  if(act==='role'){setRole(b.dataset.role);return}
  if(act==='filter'){filter=b.dataset.value;render();return}
+ if(act==='defer-open'&&role==='moscow'){deferOpen(b.dataset.id);return}
+ if(act==='defer-cancel'&&role==='moscow'){openDeferId=null;render();return}
  if(act==='remind'&&role==='manager'){remind(b.dataset.id,false);return}
  if(act==='leader-remind'&&role==='leader'){remind(b.dataset.id,true);return}
  if(act==='leader-project-remind'&&role==='leader'){remindProject(b.dataset.pid);return}
@@ -631,6 +696,7 @@ document.addEventListener('submit',e=>{
  let f=e.target;if(!f.dataset||!f.dataset.form)return;e.preventDefault();
  if(f.dataset.form==='ask')ask(f);
  if(f.dataset.form==='reply')reply(f);
+ if(f.dataset.form==='defer')deferReply(f);
  if(f.dataset.form==='close')close(f);
  if(f.dataset.form==='update')update(f);
  if(f.dataset.form==='knowledge')updateKnowledge(f);
